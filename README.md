@@ -62,6 +62,8 @@ Copy `.env.example` to `.env.local` and set what you need. All are optional for 
 | `OPENROUTER_API_KEY` | Key for the LLM agent through OpenRouter. Without it, Genie uses its offline rule-based planner. | empty (offline planner) |
 | `OPENROUTER_MODEL` | Primary model id. | `google/gemini-2.5-flash` |
 | `OPENROUTER_FALLBACK_MODEL` | Used if the primary model call fails. | empty |
+| `GEMINI_API_KEY` | Alternative to OpenRouter: a Google Gemini key. Genie calls the Gemini OpenAI-compatible endpoint directly (`GEMINI_MODEL`, default `gemini-2.5-flash`). If both keys are set, OpenRouter wins. | empty (offline planner) |
+| `GEMINI_MODEL` | Model id used with `GEMINI_API_KEY`. | `gemini-2.5-flash` |
 | `APP_BASE_URL` | Public base URL of the app. Used for the MCP endpoint the agent calls and in docs. | empty |
 
 How the server calls `/mcp` for Genie turns: if `APP_BASE_URL` is set, it uses that. On Vercel (`VERCEL=1`) it uses the request origin. Everywhere else (local, preview proxies, other hosts with a `PORT`) it calls its own server over loopback `http://127.0.0.1:$PORT`. This avoids a proxy dropping TLS or buffering the stream.
@@ -203,7 +205,7 @@ Budget on the profile (default budget) is a soft hint: the preview shows `within
 
 1. The route creates a short-lived MCP token for the user (10 minutes).
 2. It opens an MCP client to its own `/mcp` endpoint and lists the tools.
-3. If `OPENROUTER_API_KEY` is set, it runs the AI SDK (`ai` v5) with the OpenRouter model and the MCP tools. Text streams to the browser as it arrives; tool calls and results stream as tool parts.
+3. If `OPENROUTER_API_KEY` (or `GEMINI_API_KEY`) is set, it runs the AI SDK (`ai` v5) with the model and the MCP tools. Text streams to the browser as it arrives; tool calls and results stream as tool parts.
 4. If no key is set, the offline planner (`src/lib/agent/planner.ts`) runs instead. It calls the same MCP tools over the same HTTP endpoint and emits the same stream format (text chunks, tool parts, a final "finish" message with metadata). The eval run uses this path. It understands single-dish and cuisine requests, restaurant names, budgets, ETAs, quantities ("for two", "make it two"), swaps ("swap the kebab for something milder"), dessert requests, tracking, cancelling, and ambiguous requests (one clarifying question).
 5. The route revokes the short-lived token when the turn ends.
 
@@ -262,7 +264,7 @@ Coverage in `intents.json` (a single intent can have several expectations): diet
 
 Notes:
 
-- These numbers are from the offline planner, which is the default when no OpenRouter key is set. With `OPENROUTER_API_KEY` set, the same harness scores the LLM agent. Token counts and cost per run are recorded in `eval/last-run.json`; to get a dollar cost from token counts, set `EVAL_PRICE_IN_PER_M` and `EVAL_PRICE_OUT_PER_M`.
+- These numbers are from the offline planner, which is the default when no OpenRouter key is set. With `OPENROUTER_API_KEY` (or `GEMINI_API_KEY`) set, the same harness scores the LLM agent. Token counts and cost per run are recorded in `eval/last-run.json`; to get a dollar cost from token counts, set `EVAL_PRICE_IN_PER_M` and `EVAL_PRICE_OUT_PER_M`.
 - Latency is the sum of chat turn times for the intent as seen by the harness (includes the harness's own polling of cart and orders).
 - The dataset has 40 intents; 13 have unique text. The harness also reports the unique-template subset, so near-duplicates do not flatter the score.
 
@@ -306,7 +308,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the data model, confirmation id lifec
 
 - **Order status is simulated.** The status moves on a timer from `placed_at`. There is no real kitchen or delivery partner.
 - **ETA uses city-centre coordinates by default.** New users get the coordinates of their city centre unless the profile gives a real latitude and longitude, so travel time is approximate. Restaurant coordinates come from the dataset.
-- **Offline planner is rule-based.** Without an LLM key it covers the 40 dataset intents and common requests, but it is not a general conversational agent. With `OPENROUTER_API_KEY` set, the LLM agent handles free-form conversation through the same tools and gates.
+- **Offline planner is rule-based.** Without an LLM key it covers the 40 dataset intents and common requests, but it is not a general conversational agent. With `OPENROUTER_API_KEY` (or `GEMINI_API_KEY`) set, the LLM agent handles free-form conversation through the same tools and gates.
 - **PGlite is single-process.** Do not run `npm run seed` or `npm run token` while the local server is using `.data/pg`, or while another process holds the same folder. Use `DATABASE_URL` for a shared or hosted database, or use the HTTP API and the profile drawer for tokens.
 - **One open cart per user**, one restaurant per cart. Starting a cart at another restaurant replaces it when `replace_cart: true` is passed (the agent does this when you change your mind).
 - **Eval users do not expire.** Eval tokens stay valid so a judge can keep using the token. Remove the user from the database if you need to revoke one.
@@ -320,7 +322,7 @@ The app runs on Vercel with a hosted Postgres (Neon, Supabase, or any Postgres).
 2. Push this repository to GitHub.
 3. Import it in Vercel. Add environment variables in the Vercel project:
    - `DATABASE_URL`: the Postgres connection string (required in production; PGlite is local only).
-   - `OPENROUTER_API_KEY`: optional, enables the LLM agent.
+   - `OPENROUTER_API_KEY` or `GEMINI_API_KEY`: optional, enables the LLM agent.
    - `OPENROUTER_MODEL`, `OPENROUTER_FALLBACK_MODEL`: optional.
    - `APP_BASE_URL`: set it to your deployment URL, for example `https://your-app.vercel.app`.
 4. Deploy, then seed the hosted database once from your machine:

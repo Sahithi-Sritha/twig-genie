@@ -25,6 +25,7 @@ export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
 const DEFAULT_MODEL = 'google/gemini-2.5-flash';
+const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash';
 
 /** Streams a planner result with the same UI message format the LLM path uses. */
 function offlineResponse(result: PlannerResult): Response {
@@ -84,7 +85,7 @@ export async function POST(req: NextRequest) {
     token = await createApiToken(user.id, { label: 'genie-turn', expiresInMs: 10 * 60 * 1000 });
     mcp = await openGenieMcp(origin, token);
 
-    const apiKey = process.env.OPENROUTER_API_KEY;
+    const apiKey = process.env.OPENROUTER_API_KEY || process.env.GEMINI_API_KEY;
     if (!apiKey) {
       const res = await offline(mcp, user, messages);
       await mcp.close();
@@ -123,11 +124,17 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const useGemini = !process.env.OPENROUTER_API_KEY && Boolean(process.env.GEMINI_API_KEY);
+    const modelName = useGemini
+      ? process.env.GEMINI_MODEL || GEMINI_DEFAULT_MODEL
+      : process.env.OPENROUTER_MODEL || DEFAULT_MODEL;
     const provider = createOpenAICompatible({
-      name: 'openrouter',
-      baseURL: 'https://openrouter.ai/api/v1',
+      name: useGemini ? 'gemini' : 'openrouter',
+      baseURL: useGemini
+        ? 'https://generativelanguage.googleapis.com/v1beta/openai'
+        : 'https://openrouter.ai/api/v1',
       apiKey,
-      headers: { 'HTTP-Referer': origin, 'X-Title': 'Twiggy Genie' },
+      headers: useGemini ? {} : { 'HTTP-Referer': origin, 'X-Title': 'Twiggy Genie' },
     });
 
     let cleaned = false;
@@ -142,7 +149,7 @@ export async function POST(req: NextRequest) {
     };
 
     const result = streamText({
-      model: provider(process.env.OPENROUTER_MODEL || DEFAULT_MODEL),
+      model: provider(modelName),
       system: buildSystemPrompt(user),
       messages: convertToModelMessages(messages),
       tools,
@@ -160,7 +167,7 @@ export async function POST(req: NextRequest) {
     return result.toUIMessageStreamResponse({
       messageMetadata: ({ part }) =>
         part.type === 'finish'
-          ? { model: process.env.OPENROUTER_MODEL || DEFAULT_MODEL, usage: part.totalUsage }
+          ? { model: modelName, usage: part.totalUsage }
           : undefined,
     });
   } catch (err) {
