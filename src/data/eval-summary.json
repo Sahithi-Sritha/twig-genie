@@ -1,0 +1,16 @@
+{
+  "generated_at": "2026-12-26T05:13:31.961Z",
+  "intents": 40,
+  "success": 40,
+  "success_rate": 1,
+  "constraint_violations": 0,
+  "orders_placed": 20,
+  "avg_tool_calls": 7.8,
+  "avg_latency_ms": 414,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cost_usd": 0,
+  "models": [
+    "offline-planner"
+  ]
+}

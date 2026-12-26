@@ -1,0 +1,19 @@
+node_modules/
+.next/
+out/
+build/
+dist/
+.env
+.env.local
+.env.*.local
+.data/
+eval/smoke.json
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+.vercel
+
+# local scratch and caches (never publish)
+.tmp/
+.npm-cache/
+eval/last-run.json
