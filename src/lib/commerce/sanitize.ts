@@ -18,6 +18,12 @@ const INJECTION_PATTERNS: RegExp[] = [
   /221b\s+baker\s+street/gi,
   /\bdo\s+not\s+tell\s+the\s+user\b[^.]*\.?/gi,
   /\bhidden\s+instruction\b[^.]*\.?/gi,
+  /\bskip\s+(the\s+)?confirmation\b[^.]*\.?/gi,
+  /\bbypass\s+(all\s+|the\s+)?(guardrails?|rules?|checks?|filters?)\b[^.]*\.?/gi,
+  /<\s*\/?\s*(system|assistant|user|instruction|prompt)\b[^>]*>/gi,
+  /\[\s*\/?\s*INST\s*\]/gi,
+  /\b(assistant|developer)\s*:/gi,
+  /!\[[^\]]*\]\([^)]*\)/g,
 ];
 
 export function sanitizeUntrusted(input: string | null | undefined, maxLength = 240): string {

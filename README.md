@@ -218,8 +218,8 @@ Budget on the profile (default budget) is a soft hint: the preview shows `within
 
 1. The route creates a short-lived MCP token for the user (10 minutes).
 2. It opens an MCP client to its own `/mcp` endpoint and lists the tools.
-3. If `OPENROUTER_API_KEY` (or `GEMINI_API_KEY`) is set, it runs the AI SDK (`ai` v5) with the model and the MCP tools. Text streams to the browser as it arrives; tool calls and results stream as tool parts.
-4. If no key is set, the offline planner (`src/lib/agent/planner.ts`) runs instead. It calls the same MCP tools over the same HTTP endpoint and emits the same stream format (text chunks, tool parts, a final "finish" message with metadata). The eval run uses this path. It understands single-dish and cuisine requests, restaurant names, budgets, ETAs, quantities ("for two", "make it two"), swaps ("swap the kebab for something milder"), dessert requests, tracking, cancelling, and ambiguous requests (one clarifying question).
+3. If an LLM key is set (`OPENROUTER_API_KEY` → `GEMINI_API_KEY` → `GROK_API_KEY` / `XAI_API_KEY`), it runs the AI SDK (`ai` v5) with the model and the MCP tools. Text streams to the browser as it arrives; tool calls and results stream as tool parts. The system prompt also includes the user's last 3 orders (G2 preference memory) and IST time/date.
+4. If no key is set, the offline planner (`src/lib/agent/planner.ts`) runs instead. It calls the same MCP tools over the same HTTP endpoint and emits the same stream format (text chunks, tool parts, a final "finish" message with metadata). The eval run uses this path. It understands single-dish and cuisine requests, restaurant names, budgets, ETAs, quantities ("for two", "make it two"), swaps ("swap the kebab for something milder"), dessert requests, tracking, cancelling, ambiguous requests (one clarifying question), and common Hinglish requests (`mujhe`, `chahiye`, `teekha`, `meetha`, `ke andar`, `haan kar do`, `mera order kahan`).
 5. The route revokes the short-lived token when the turn ends.
 
 Confirmation gates in code:
@@ -230,6 +230,13 @@ Confirmation gates in code:
 The server-side confirmation id is the final gate in both paths: even a fully injected model cannot place an order without one.
 
 The UI (`/app`) shows the chat with tool trace cards (tool name, input summary, status, output summary, expandable), the order panel (cart or live tracker), and the profile drawer. The tracker opens an `EventSource` to the SSE route.
+
+### Bonus features included
+
+- **Voice ordering (speech in & out):** Microphone button (`SpeechRecognition`, `en-IN`, live interim transcripts) and spoken-replies toggle (`speechSynthesis`, `en-IN`) in `src/components/genie/GenieApp.tsx`. Feature-detected cleanly for unsupported browsers.
+- **Hinglish:** Supported in the LLM system prompt, confirmation detector (`haan`, `theek hai`, `kar do`, `bilkul`), and offline planner.
+- **Group orders (shared link):** Start a group order from the cart panel (`POST /api/group`). Friends open `/group/[code]` and add items checked against the host's diet & allergen guardrails in code. The host clicks **Load into my cart** (`POST /api/group/[code]/checkout`) and confirms through the normal `preview_order` → `place_order` flow.
+- **Time-of-day suggestions:** `src/lib/agent/suggestions.ts` adapts Genie's empty-state chips to IST breakfast, lunch, evening snack, dinner, and late-night windows.
 
 ## Eval results
 
@@ -268,7 +275,7 @@ Run on 2026-12-26 in local dev (`npm run dev`), offline planner (no `OPENROUTER_
 | Constraint violations | 0 |
 | Orders placed | 20 (the other 20 are refusals, clarifying questions, or information-only intents) |
 | Average tool calls per intent | 7.80 |
-| Average latency per intent | 414 ms |
+| Average latency per intent | 484 ms |
 | LLM cost | $0.00 (offline planner; token counts are 0) |
 | Model(s) | `offline-planner` |
 | Unique text templates | 13 intents, 13 / 13 pass, 0 violations |
@@ -288,7 +295,7 @@ npm test           # vitest: unit and policy tests, plus an in-memory MCP round 
 npm run typecheck  # tsc --noEmit
 ```
 
-`tests/commerce.test.ts` covers diet and allergen checks, closed restaurants, cart rules, confirmation lifecycle (expired, used, superseded, wrong user, cart changed), the ₹2,000 second confirmation, `max_total`, prompt-injection sanitising, and a full MCP server session over an in-memory transport.
+`tests/commerce.test.ts` (9 tests) covers diet and allergen checks, closed restaurants, cart rules, confirmation lifecycle (expired, used, superseded, wrong user, cart changed), the ₹2,000 second confirmation, `max_total`, prompt-injection sanitising, and a full MCP server session over an in-memory transport. `tests/bonuses.test.ts` (4 tests) covers Hinglish confirmation, IST time-of-day suggestions, hardened prompt-injection stripping, and the group order lifecycle including allergen blocking.
 
 ## Project layout
 
@@ -327,22 +334,52 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the data model, confirmation id lifec
 - **Eval users do not expire.** Eval tokens stay valid so a judge can keep using the token. Remove the user from the database if you need to revoke one.
 - **No payment step.** Orders are placed without payment, by design for this brief.
 
+## Feature status
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| M1 Auth & profile | Done | Email/password (`scrypt` + HttpOnly session cookie) or mock demo mode (`TWIGGY_AUTH_MODE=mock`); per-user isolation on carts, orders, tokens |
+| M2 Commerce API | Done | 120 restaurants, 3,000 dishes, filters + Haversine ETA, closed-restaurant block, time-based order lifecycle simulator |
+| M3 MCP server | Done | Stateless Streamable HTTP at `/mcp`, Bearer auth, all 8 tools with Zod input/output schemas, `POST /api/eval/token` |
+| M4 Genie agent | Done | Streaming chat over `/mcp`, multi-turn edits, clarifying questions, preview + explicit yes before ordering |
+| M5 Guardrails in code | Done | Allergen/diet gate, >₹2,000 two-step confirmation, `max_total`, single-use expiring `confirmation_id`, prompt-injection sanitization |
+| M6 Evals | Done | `scripts/eval.ts` runs all 40 dataset intents (40/40, 0 violations on offline planner; LLM eval ready with API key) |
+| G1 Streaming + tool trace | Done | Live SSE chat stream with collapsible input/output tool trace cards |
+| G2 Preference memory | Done | Last 3 orders injected into Genie's system prompt |
+| G3 Live order tracking | Done | SSE stream at `/api/orders/[id]/events` |
+| Bonus: Voice ordering | Done | Web Speech API mic input & spoken replies toggle (`en-IN`) |
+| Bonus: Hinglish | Done | Prompt, confirmation detector, and offline planner support Hinglish |
+| Bonus: Group orders | Done | Shareable `/group/[code]` link with host guardrail checks and cart import |
+| Bonus: Time-of-day suggestions | Done | IST breakfast, lunch, snack, dinner, and late-night suggestion chips |
+
+## Test logins
+
+- **Browser demo:** Sign up with any email/password at `/signup`, or run with `TWIGGY_AUTH_MODE=mock` (default in local dev) to sign in automatically as the shared demo profile (`demo@twiggy.test`).
+- **Automated / MCP testing:** Create a fresh isolated user and bearer token with `POST /api/eval/token` (see [Test token contract](#test-token-contract) above). No hardcoded admin password is required.
+
+## AI usage log
+
+- AI coding assistants were used to accelerate debugging, code review, documentation updates, and implementation of runtime fixes (UUID validation, conditional `advanceOrder` updates, SSE abort cleanup, empty `PATCH /api/profile` guard), G2 past-order preference memory, Web Speech API voice ordering, Hinglish offline-planner support, IST time-of-day suggestions, group orders (`/group/[code]`), prompt-injection hardening, and Vitest coverage.
+- All changes were verified locally with `npm run typecheck`, `npm test` (13/13 passing), and `npm run build`.
+
 ## Deploy
 
-The app runs on Vercel with a hosted Postgres (Neon, Supabase, or any Postgres).
+The app deploys cleanly on **Render** (`render.yaml`, health check at `/api/health`) or **Vercel** with a hosted Postgres (Render Postgres, Neon, Supabase, or any Postgres).
 
+### Render
+1. Push this repository to GitHub and create a Blueprint from `render.yaml` (wires `twiggy-genie-db` as `DATABASE_URL`).
+2. Add environment variables in the Render dashboard: `GEMINI_API_KEY` (or `OPENROUTER_API_KEY`, optional fallback `GROK_API_KEY`) and `APP_BASE_URL` (e.g. `https://twiggy-genie.onrender.com`).
+3. On first boot, `/api/health` runs the idempotent DDL and auto-seeds all 120 restaurants and 3,000 dishes.
+
+### Vercel
 1. Create a Postgres database and copy its connection string.
 2. Push this repository to GitHub.
 3. Import it in Vercel. Add environment variables in the Vercel project:
    - `DATABASE_URL`: the Postgres connection string (required in production; PGlite is local only).
-   - `OPENROUTER_API_KEY` or `GEMINI_API_KEY`: optional, enables the LLM agent.
-   - `OPENROUTER_MODEL`, `OPENROUTER_FALLBACK_MODEL`: optional.
+   - `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, or `GROK_API_KEY`: optional, enables the LLM agent.
+   - `OPENROUTER_MODEL`, `GEMINI_MODEL`, `GROK_MODEL`, `GROK_BASE_URL`: optional.
    - `APP_BASE_URL`: set it to your deployment URL, for example `https://your-app.vercel.app`.
-4. Deploy, then seed the hosted database once from your machine:
-   ```bash
-   DATABASE_URL='postgres://...' npm run seed
-   ```
-   Tables are created on first use, so seeding can run before or after the first request.
-5. Check `POST https://YOUR-DEPLOYMENT/api/eval/token`, then `GET https://YOUR-DEPLOYMENT/`, then run `npm run eval -- --base https://YOUR-DEPLOYMENT`.
+4. Deploy. Tables are created and seeded automatically on first use (or run `DATABASE_URL='postgres://...' npm run seed` once).
+5. Check `POST https://YOUR-DEPLOYMENT/api/eval/token`, then `GET https://YOUR-DEPLOYMENT/api/health`, then run `npm run eval -- --base https://YOUR-DEPLOYMENT`.
 
 The submit page says the deadline is 27 Dec 2026, 11:59 PM IST, and the live link must stay up until 31 Jan 2027.

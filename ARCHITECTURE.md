@@ -185,3 +185,13 @@ The checks are black-box on purpose: they inspect the cart and orders through th
 | Simulated order status from `placed_at` | No worker or kitchen needed; still real state transitions over SSE | Timings are seconds, not real delivery minutes |
 | Embedded PGlite by default | Clone and run with zero setup | Single process; production needs `DATABASE_URL` |
 | Offline planner beside the LLM path | Works without an API key and in tests; deterministic eval baseline | Limited free-form understanding without a key |
+
+## 11. Bonus & reliability additions
+
+- **Preference memory (G2):** `POST /api/chat` loads the user's 3 most recent orders and passes them into `buildSystemPrompt` so Genie can suggest "the usual" while still re-checking live availability and guardrails.
+- **Voice ordering (Bonus):** `GenieApp.tsx` wraps browser `SpeechRecognition` (`en-IN`, live interim transcripts) and `speechSynthesis` (`en-IN`) behind feature detection so unsupported browsers stay error-free.
+- **Hinglish (Bonus):** Confirmation detector, system prompt, and offline planner all recognize Hinglish phrases (`haan`, `theek hai`, `kar do`, `teekha`, `meetha`, `ke andar`, `mera order kahan`).
+- **Group orders (Bonus):** `group_orders` and `group_order_items` tables back `/group/[code]` and `/api/group/*`. Friends add items validated against the host's diet and allergens in code; the host imports the group cart into their own cart and completes the normal preview → confirmation flow.
+- **Time-of-day suggestions (Bonus):** `src/lib/agent/suggestions.ts` adapts Genie's empty-state chips to IST breakfast, lunch, evening snack, dinner, and late-night windows.
+- **LLM provider fallback:** `OPENROUTER_API_KEY` → `GEMINI_API_KEY` → `GROK_API_KEY` / `XAI_API_KEY` → offline planner.
+- **Concurrency & validation hardening:** `orders.ts` validates UUIDs before querying Postgres and uses conditional `UPDATE ... WHERE status = ?` inside `advanceOrder` to prevent duplicate `order_events`; `events/route.ts` guards against starting `setInterval` after an aborted initial read; `sanitize.ts` strips role tags (`<system>`, `[INST]`), `skip confirmation`, `bypass`, and markdown image exfiltration patterns.
