@@ -28,6 +28,7 @@ export const dynamic = 'force-dynamic';
 
 const DEFAULT_MODEL = 'google/gemini-2.5-flash';
 const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash';
+const GROK_DEFAULT_MODEL = 'grok-2-latest';
 
 /** Streams a planner result with the same UI message format the LLM path uses. */
 function offlineResponse(result: PlannerResult): Response {
@@ -87,7 +88,10 @@ export async function POST(req: NextRequest) {
     token = await createApiToken(user.id, { label: 'genie-turn', expiresInMs: 10 * 60 * 1000 });
     mcp = await openGenieMcp(origin, token);
 
-    const apiKey = process.env.OPENROUTER_API_KEY || process.env.GEMINI_API_KEY;
+    const openrouterKey = process.env.OPENROUTER_API_KEY;
+    const geminiKey = process.env.GEMINI_API_KEY;
+    const grokKey = process.env.GROK_API_KEY || process.env.XAI_API_KEY;
+    const apiKey = openrouterKey || geminiKey || grokKey;
     if (!apiKey) {
       const res = await offline(mcp, user, messages);
       await mcp.close();
@@ -126,17 +130,23 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const useGemini = !process.env.OPENROUTER_API_KEY && Boolean(process.env.GEMINI_API_KEY);
-    const modelName = useGemini
-      ? process.env.GEMINI_MODEL || GEMINI_DEFAULT_MODEL
-      : process.env.OPENROUTER_MODEL || DEFAULT_MODEL;
+    const providerKind = openrouterKey ? 'openrouter' : geminiKey ? 'gemini' : 'grok';
+    const modelName =
+      providerKind === 'openrouter'
+        ? process.env.OPENROUTER_MODEL || DEFAULT_MODEL
+        : providerKind === 'gemini'
+          ? process.env.GEMINI_MODEL || GEMINI_DEFAULT_MODEL
+          : process.env.GROK_MODEL || GROK_DEFAULT_MODEL;
     const provider = createOpenAICompatible({
-      name: useGemini ? 'gemini' : 'openrouter',
-      baseURL: useGemini
-        ? 'https://generativelanguage.googleapis.com/v1beta/openai'
-        : 'https://openrouter.ai/api/v1',
+      name: providerKind,
+      baseURL:
+        providerKind === 'openrouter'
+          ? 'https://openrouter.ai/api/v1'
+          : providerKind === 'gemini'
+            ? 'https://generativelanguage.googleapis.com/v1beta/openai'
+            : process.env.GROK_BASE_URL || 'https://api.x.ai/v1',
       apiKey,
-      headers: useGemini ? {} : { 'HTTP-Referer': origin, 'X-Title': 'Twiggy Genie' },
+      headers: providerKind === 'openrouter' ? { 'HTTP-Referer': origin, 'X-Title': 'Twiggy Genie' } : {},
     });
 
     let cleaned = false;
