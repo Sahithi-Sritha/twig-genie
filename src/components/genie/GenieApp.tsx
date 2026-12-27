@@ -12,6 +12,7 @@ import type { OrderView } from '@/lib/commerce/orders';
 import { CartPanel } from './CartPanel';
 import { ProfileDrawer } from './ProfileDrawer';
 import { ToolTrace, isTextPart, toolPartInfo, type ToolInfo } from './ToolTrace';
+import { getTimeOfDaySuggestions } from '@/lib/agent/suggestions';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -295,12 +296,8 @@ export function GenieApp({ initialUser }: { initialUser: PublicUser }) {
   const showThinking = status === 'submitted' || (status === 'streaming' && !lastHasText);
   const firstName = user.name.split(' ')[0] || 'there';
 
-  const suggestions = [
-    'Order something spicy under ₹300, no peanuts',
-    'A light Jain lunch',
-    'Chicken biryani for two',
-    'A dessert under ₹150',
-  ];
+  const timeSuggestion = useMemo(() => getTimeOfDaySuggestions(), []);
+  const suggestions = timeSuggestion.suggestions;
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -361,7 +358,7 @@ export function GenieApp({ initialUser }: { initialUser: PublicUser }) {
             {messages.length === 0 && (
               <div className="mx-auto max-w-lg pt-4 sm:pt-10">
                 <p className="font-mono text-[0.66rem] uppercase tracking-[0.14em] text-ink-soft">
-                  {user.city} · {user.diet === 'nonveg' ? 'non-veg' : user.diet} · {user.allergens.length ? user.allergens.join(', ').replace(/_/g, ' ') : 'no allergens'}
+                  {timeSuggestion.period} · {timeSuggestion.label} · {user.city} · {user.diet === 'nonveg' ? 'non-veg' : user.diet} · {user.allergens.length ? user.allergens.join(', ').replace(/_/g, ' ') : 'no allergens'}
                 </p>
                 <h1 className="mt-3 font-display text-3xl font-semibold leading-[1.05] sm:text-4xl">
                   Hi {firstName}. What are you craving?

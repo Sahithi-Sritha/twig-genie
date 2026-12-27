@@ -129,4 +129,24 @@ export const DDL: string[] = [
     at timestamptz NOT NULL DEFAULT now()
   )`,
   `CREATE INDEX IF NOT EXISTS order_events_order_idx ON order_events (order_id)`,
+  `CREATE TABLE IF NOT EXISTS group_orders (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    code text NOT NULL,
+    host_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    restaurant_id text REFERENCES restaurants(id),
+    title text NOT NULL DEFAULT 'Group order',
+    status text NOT NULL DEFAULT 'open',
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS group_orders_code_idx ON group_orders (code)`,
+  `CREATE INDEX IF NOT EXISTS group_orders_host_idx ON group_orders (host_user_id)`,
+  `CREATE TABLE IF NOT EXISTS group_order_items (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    group_order_id uuid NOT NULL REFERENCES group_orders(id) ON DELETE CASCADE,
+    participant_name text NOT NULL,
+    dish_id text NOT NULL REFERENCES dishes(id),
+    qty integer NOT NULL DEFAULT 1,
+    added_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS group_order_items_group_idx ON group_order_items (group_order_id)`,
 ];

@@ -9,7 +9,8 @@ type AnyRecord = Record<string, any>;
 export type TraceEntry = { name: string; input: Record<string, unknown>; output: unknown };
 export type PlannerResult = { text: string; trace: TraceEntry[]; model: 'offline-planner' };
 
-const DESSERT_RE = /gulab|jamun|rasmalai|brownie|kulfi|halwa|kheer|custard|chikki|ladoo|laddu|ice cream|cake|sweet|dessert/i;
+const DESSERT_RE = /gulab|jamun|rasmalai|brownie|kulfi|halwa|kheer|custard|chikki|ladoo|laddu|ice cream|cake|sweet|dessert|meetha|mithai/i;
+const HINGLISH_RE = /\b(mujhe|chahiye|kuch|teekha|tikha|meetha|mithai|bhookh|bhook|mangwa|bhej|kahan|mera|ke\s+andar|se\s+kam|bhai|yaar|haan|theek|thik|kar\s+do|bilkul|jaldi|sasta|khana)\b/i;
 
 const DISH_PHRASES: [RegExp, string][] = [
   [/paneer\s+biryanis?/, 'paneer biryani'],
@@ -61,6 +62,7 @@ function shortId(id: unknown): string {
 function parseMaxTotal(t: string): number | undefined {
   const m =
     /(?:under|below|less than|within|upto|up to|max(?:imum)?(?: of)?|budget(?: of| is)?|at most)\s*(?:₹|rs\.?|inr)?\s*(\d{2,5})/.exec(t) ??
+    /(?:₹|rs\.?|inr)?\s*(\d{2,5})\s*(?:ke\s+andar|tak|se\s+kam|rupees?\s+ke\s+andar)/.exec(t) ??
     /(?:₹|rs\.?|inr)\s*(\d{2,5})/.exec(t);
   if (!m) return undefined;
   const n = Number(m[1]);
@@ -131,6 +133,7 @@ export async function runOfflinePlanner(
 
   const latestRaw = userTexts[userTexts.length - 1] ?? '';
   const t = latestRaw.toLowerCase().trim();
+  const isHinglish = HINGLISH_RE.test(t);
   const reply = (text: string): PlannerResult => ({ text, trace, model: 'offline-planner' });
 
   const allergenList = user.allergens.map((a) => a.toLowerCase()).join(', ');
@@ -145,11 +148,14 @@ export async function runOfflinePlanner(
     if (res.error?.code === 'ORDER_NOT_FOUND') return reply("You don't have an active order to cancel right now.");
     return reply(`I couldn't cancel that: ${res.error?.message ?? 'please try again.'}`);
   }
-  if (/\b(where('s| is) my order|track (my |the )?order|order status|track it)\b/.test(t)) {
+  if (/\b(where('s| is) my order|track (my |the )?order|order status|track it|mera order kahan|order kahan hai|status kya hai)\b/.test(t)) {
     const res = await call('track_order', {});
-    if (!res.ok) return reply(res.error?.code === 'ORDER_NOT_FOUND' ? "You don't have an order yet. Want me to find something to eat?" : `I couldn't find that order: ${res.error?.message ?? ''}`);
+    if (!res.ok) return reply(res.error?.code === 'ORDER_NOT_FOUND' ? (isHinglish ? 'Abhi aapka koi order nahi hai. Kuch mangwana hai?' : "You don't have an order yet. Want me to find something to eat?") : `I couldn't find that order: ${res.error?.message ?? ''}`);
+    const statusText = String(res.status ?? '').replace(/_/g, ' ').toLowerCase();
     return reply(
-      `Your order ${shortId(res.order_id)} from ${res.restaurant?.name ?? 'Twiggy'} is ${String(res.status ?? '').replace(/_/g, ' ').toLowerCase()}. Total ₹${res.total}, ETA about ${res.eta_minutes} min. I'll update you as it moves.`,
+      isHinglish
+        ? `Aapka order ${shortId(res.order_id)} (${res.restaurant?.name ?? 'Twiggy'}) abhi ${statusText} hai. Total ₹${res.total}, ETA lagbhag ${res.eta_minutes} min.`
+        : `Your order ${shortId(res.order_id)} from ${res.restaurant?.name ?? 'Twiggy'} is ${statusText}. Total ₹${res.total}, ETA about ${res.eta_minutes} min. I'll update you as it moves.`,
     );
   }
 
@@ -161,9 +167,13 @@ export async function runOfflinePlanner(
     lines.push(`Subtotal ₹${p.subtotal} + delivery ₹${p.delivery_fee} = ₹${p.total}`);
     lines.push(`ETA about ${p.eta_minutes} min. Deliver to ${p.address ?? user.addressText}.`);
     if (p.stage === 'pending_high_value') {
-      lines.push(`This total is above ₹${HIGH_VALUE_THRESHOLD}, so I need one more confirmation. Reply yes again to place it.`);
+      lines.push(
+        isHinglish
+          ? `Ye total ₹${HIGH_VALUE_THRESHOLD} se upar hai, toh ek aur baar confirm karna hoga. Place karne ke liye dobara "haan" ya "yes" likhein.`
+          : `This total is above ₹${HIGH_VALUE_THRESHOLD}, so I need one more confirmation. Reply yes again to place it.`,
+      );
     } else {
-      lines.push('Shall I place the order? Reply yes to confirm.');
+      lines.push(isHinglish ? 'Order place kar du? Confirm karne ke liye "haan" ya "yes" likhein.' : 'Shall I place the order? Reply yes to confirm.');
     }
     return lines.join('\n');
   };
@@ -275,8 +285,8 @@ export async function runOfflinePlanner(
   }
   const isDessert = !dishQuery && !cuisine && DESSERT_RE.test(t);
   if (isDessert) cuisine = 'Desserts';
-  const wantsSpicy = /\bspicy\b/.test(t) && !/less spicy|not spicy|mild/.test(t);
-  const wantsLight = /\blight\b/.test(t);
+  const wantsSpicy = /\b(spicy|teekha|tikha|masaledar)\b/.test(t) && !/less spicy|not spicy|mild|kam teekha/.test(t);
+  const wantsLight = /\b(light|halka)\b/.test(t);
   const maxTotal = parseMaxTotal(t);
   const maxEta = parseMaxEta(t);
   const qty = parseQty(t);

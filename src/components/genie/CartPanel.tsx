@@ -35,7 +35,32 @@ export function CartPanel({
 }) {
   const [busyDish, setBusyDish] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [groupUrl, setGroupUrl] = useState('');
   const [panelError, setPanelError] = useState('');
+
+  async function startGroupOrder() {
+    if (creatingGroup || !cart?.restaurant) return;
+    setCreatingGroup(true);
+    setPanelError('');
+    try {
+      const res = await fetch('/api/group', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ restaurant_id: cart.restaurant.id }),
+      });
+      const data = (await res.json()) as { ok?: boolean; url?: string; error?: { message?: string } };
+      if (!res.ok || !data.ok || !data.url) {
+        setPanelError(data.error?.message ?? 'Could not create group order link.');
+      } else {
+        setGroupUrl(data.url);
+      }
+    } catch {
+      setPanelError('Could not reach Twiggy. Try again.');
+    } finally {
+      setCreatingGroup(false);
+    }
+  }
 
   async function removeItem(dishId: string) {
     if (busyDish) return;
@@ -183,6 +208,27 @@ export function CartPanel({
             <p className="mt-3 text-xs leading-relaxed text-ink-soft">
               Nothing is ordered from this panel. Say yes to Genie in the chat and the order is placed with your preview id.
             </p>
+
+            {cart?.restaurant && (
+              <div className="mt-3 border-t border-dashed border-line pt-3">
+                <button
+                  type="button"
+                  onClick={startGroupOrder}
+                  disabled={creatingGroup}
+                  className="btn btn-ghost w-full py-2 text-xs"
+                >
+                  {creatingGroup ? 'Creating share link…' : 'Start group order (share link)'}
+                </button>
+                {groupUrl && (
+                  <a
+                    href={groupUrl}
+                    className="mt-2 block break-all rounded-lg bg-paper-2 px-3 py-2 font-mono text-[0.68rem] text-leaf underline underline-offset-4"
+                  >
+                    {groupUrl}
+                  </a>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

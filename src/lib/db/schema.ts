@@ -209,9 +209,43 @@ export const orderEvents = pgTable(
   (t) => [index('order_events_order_idx').on(t.orderId)],
 );
 
+export const groupOrders = pgTable(
+  'group_orders',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    code: text('code').notNull(),
+    hostUserId: uuid('host_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    restaurantId: text('restaurant_id').references(() => restaurants.id),
+    title: text('title').notNull().default('Group order'),
+    status: text('status').notNull().default('open'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('group_orders_code_idx').on(t.code), index('group_orders_host_idx').on(t.hostUserId)],
+);
+
+export const groupOrderItems = pgTable(
+  'group_order_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    groupOrderId: uuid('group_order_id')
+      .notNull()
+      .references(() => groupOrders.id, { onDelete: 'cascade' }),
+    participantName: text('participant_name').notNull(),
+    dishId: text('dish_id')
+      .notNull()
+      .references(() => dishes.id),
+    qty: integer('qty').notNull().default(1),
+    addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('group_order_items_group_idx').on(t.groupOrderId)],
+);
+
 export type User = typeof users.$inferSelect;
 export type Restaurant = typeof restaurants.$inferSelect;
 export type Dish = typeof dishes.$inferSelect;
 export type Cart = typeof carts.$inferSelect;
 export type CartItem = typeof cartItems.$inferSelect;
 export type Order = typeof orders.$inferSelect;
+export type GroupOrder = typeof groupOrders.$inferSelect;
