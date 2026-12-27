@@ -36,6 +36,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       const stop = () => {
         if (timer) clearInterval(timer);
         timer = null;
+        req.signal.removeEventListener('abort', stop);
         if (!closed) {
           closed = true;
           try {
@@ -63,6 +64,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
         return;
       }
 
+      if (closed) return;
       timer = setInterval(async () => {
         try {
           const view = await trackOrder(db, user, id);

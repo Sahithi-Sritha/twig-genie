@@ -13,6 +13,56 @@ import { CartPanel } from './CartPanel';
 import { ProfileDrawer } from './ProfileDrawer';
 import { ToolTrace, isTextPart, toolPartInfo, type ToolInfo } from './ToolTrace';
 
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  readonly length: number;
+  readonly isFinal: boolean;
+  [index: number]: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  readonly resultIndex: number;
+  readonly results: {
+    readonly length: number;
+    [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+function assistantText(message: UIMessage): string {
+  return (message.parts ?? [])
+    .filter(isTextPart)
+    .map((p) => p.text)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function userText(message: UIMessage): string {
   return (message.parts ?? [])
     .filter(isTextPart)
@@ -61,8 +111,15 @@ export function GenieApp({ initialUser }: { initialUser: PublicUser }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [input, setInput] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
+  const [voiceSupported, setVoiceSupported] = useState(false);
+  const [ttsSupported, setTtsSupported] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [speakReplies, setSpeakReplies] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const lastSpokenIdRef = useRef<string | null>(null);
+  const voiceBaseRef = useRef<string>('');
 
   const transport = useMemo(() => new DefaultChatTransport({ api: '/api/chat' }), []);
   const { messages, sendMessage, status, error, stop } = useChat({ transport });
@@ -118,9 +175,90 @@ export function GenieApp({ initialUser }: { initialUser: PublicUser }) {
     el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
   }, [messages, status]);
 
+  useEffect(() => {
+    setVoiceSupported(getSpeechRecognitionCtor() !== null);
+    setTtsSupported(typeof window !== 'undefined' && 'speechSynthesis' in window);
+    return () => {
+      recognitionRef.current?.abort();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  // Speak each completed assistant reply when voice playback is turned on.
+  useEffect(() => {
+    if (!speakReplies || !ttsSupported || status !== 'ready') return;
+    const latest = [...messages].reverse().find((m) => m.role === 'assistant');
+    if (!latest || lastSpokenIdRef.current === latest.id) return;
+    const text = assistantText(latest);
+    if (!text) return;
+    lastSpokenIdRef.current = latest.id;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'en-IN';
+    utterance.rate = 1.02;
+    window.speechSynthesis.speak(utterance);
+  }, [messages, speakReplies, status, ttsSupported]);
+
+  function toggleListening() {
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor || busy) return;
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const recognition = new Ctor();
+    recognition.lang = 'en-IN';
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    voiceBaseRef.current = input.trim();
+
+    recognition.onresult = (event) => {
+      let transcript = '';
+      for (let i = 0; i < event.results.length; i++) {
+        transcript += event.results[i][0]?.transcript ?? '';
+      }
+      const prefix = voiceBaseRef.current ? `${voiceBaseRef.current} ` : '';
+      setInput(`${prefix}${transcript}`.trimStart());
+    };
+    recognition.onerror = () => {
+      setListening(false);
+    };
+    recognition.onend = () => {
+      setListening(false);
+      recognitionRef.current = null;
+      inputRef.current?.focus();
+    };
+
+    recognitionRef.current = recognition;
+    setListening(true);
+    try {
+      recognition.start();
+    } catch {
+      setListening(false);
+      recognitionRef.current = null;
+    }
+  }
+
+  function toggleSpeakReplies() {
+    setSpeakReplies((prev) => {
+      const next = !prev;
+      if (!next && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      return next;
+    });
+  }
+
   function submitText(text: string) {
     const trimmed = text.trim();
     if (!trimmed || busy) return;
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+    }
     setInput('');
     void sendMessage({ text: trimmed });
     inputRef.current?.focus();
@@ -310,10 +448,53 @@ export function GenieApp({ initialUser }: { initialUser: PublicUser }) {
                     submitText(input);
                   }
                 }}
-                placeholder="Ask for a dish, a budget, what to avoid"
+                placeholder={listening ? 'Listening… speak your order' : 'Ask for a dish, a budget, what to avoid'}
                 className="field max-h-36 min-h-[46px] flex-1 resize-none py-3"
                 disabled={status === 'error' && busy}
               />
+              {voiceSupported && (
+                <button
+                  type="button"
+                  onClick={toggleListening}
+                  disabled={busy}
+                  aria-pressed={listening}
+                  aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+                  title={listening ? 'Stop listening' : 'Speak your order (en-IN)'}
+                  className={`grid h-[46px] w-[46px] shrink-0 place-items-center rounded-full border transition-colors duration-150 disabled:opacity-50 ${
+                    listening
+                      ? 'border-tomato bg-tomato text-paper-3'
+                      : 'border-line bg-paper text-ink-soft hover:border-ink hover:text-ink'
+                  }`}
+                >
+                  <svg viewBox="0 0 20 20" className="h-4 w-4" aria-hidden="true" fill="none">
+                    <rect x="7" y="3" width="6" height="9" rx="3" stroke="currentColor" strokeWidth="1.7" />
+                    <path d="M4.5 10.5a5.5 5.5 0 0 0 11 0M10 16v2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                  </svg>
+                </button>
+              )}
+              {ttsSupported && (
+                <button
+                  type="button"
+                  onClick={toggleSpeakReplies}
+                  aria-pressed={speakReplies}
+                  aria-label={speakReplies ? 'Mute spoken replies' : 'Read replies aloud'}
+                  title={speakReplies ? 'Spoken replies on' : 'Read replies aloud'}
+                  className={`grid h-[46px] w-[46px] shrink-0 place-items-center rounded-full border transition-colors duration-150 ${
+                    speakReplies
+                      ? 'border-leaf-deep bg-leaf-deep text-paper-3'
+                      : 'border-line bg-paper text-ink-soft hover:border-ink hover:text-ink'
+                  }`}
+                >
+                  <svg viewBox="0 0 20 20" className="h-4 w-4" aria-hidden="true" fill="none">
+                    <path d="M3.5 8h3l4-3.5v11L7.5 12h-4V8Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+                    {speakReplies ? (
+                      <path d="M13.5 7.5a3.5 3.5 0 0 1 0 5M15.8 5.2a6.5 6.5 0 0 1 0 9.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                    ) : (
+                      <path d="M13.5 8l3.5 4m0-4-3.5 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                    )}
+                  </svg>
+                </button>
+              )}
               {busy ? (
                 <button type="button" onClick={() => stop()} className="btn btn-ghost h-[46px] shrink-0 px-4 py-0 text-sm">
                   Stop

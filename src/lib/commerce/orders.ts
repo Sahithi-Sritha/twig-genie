@@ -66,6 +66,8 @@ export function serializeOrder(order: Order, history: OrderStatusEvent[]): Order
   };
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Advances an order along the simulated lifecycle based on elapsed time. */
 export async function advanceOrder(db: Db, order: Order): Promise<Order> {
   if (order.status === 'CANCELLED' || order.status === 'DELIVERED') return order;
@@ -78,15 +80,21 @@ export async function advanceOrder(db: Db, order: Order): Promise<Order> {
   const currentIdx = SIM_STEPS.findIndex((s) => s.status === order.status);
   const targetIdx = SIM_STEPS.findIndex((s) => s.status === target);
   const now = new Date();
-  for (let i = currentIdx + 1; i <= targetIdx; i++) {
-    await db.insert(orderEvents).values({ orderId: order.id, status: SIM_STEPS[i].status, at: now });
-  }
+  // Conditional update ensures only one concurrent caller wins the transition
+  // and appends order_events for it.
   const [updated] = await db
     .update(orders)
     .set({ status: target, updatedAt: now })
-    .where(eq(orders.id, order.id))
+    .where(and(eq(orders.id, order.id), eq(orders.status, order.status)))
     .returning();
-  return updated ?? order;
+  if (!updated) {
+    const [latest] = await db.select().from(orders).where(eq(orders.id, order.id)).limit(1);
+    return latest ?? order;
+  }
+  for (let i = currentIdx + 1; i <= targetIdx; i++) {
+    await db.insert(orderEvents).values({ orderId: order.id, status: SIM_STEPS[i].status, at: now });
+  }
+  return updated;
 }
 
 async function historyFor(db: Db, orderId: string): Promise<OrderStatusEvent[]> {
@@ -97,6 +105,7 @@ async function historyFor(db: Db, orderId: string): Promise<OrderStatusEvent[]> 
 async function findUserOrder(db: Db, user: User, orderId?: string): Promise<Order | null> {
   if (orderId) {
     const id = orderId.trim();
+    if (!UUID_RE.test(id)) return null;
     const [row] = await db
       .select()
       .from(orders)

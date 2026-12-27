@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
-process.env.TWIGGY_DB_DIR = `.data/test-pg-${process.pid}`;
+process.env.TWIGGY_DB_DIR = `.data/test-pg-${process.pid}-${Date.now()}`;
 
 import { getDb } from '@/lib/db';
 import { dishes, restaurants, users, type User } from '@/lib/db/schema';

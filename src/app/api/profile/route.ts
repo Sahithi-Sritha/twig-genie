@@ -61,6 +61,9 @@ export async function PATCH(req: NextRequest) {
       patch.lat = input.lat;
       patch.lng = input.lng;
     }
+    if (Object.keys(patch).length === 0) {
+      return json({ ok: true, user: toPublicUser(user) });
+    }
     const db = await getDb();
     const [updated] = await db.update(users).set(patch).where(eq(users.id, user.id)).returning();
     return json({ ok: true, user: toPublicUser(updated) });

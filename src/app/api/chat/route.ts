@@ -19,6 +19,8 @@ import { extractUserTexts, isConfirmationText, latestUserText } from '@/lib/agen
 import { openGenieMcp, type GenieMcp } from '@/lib/agent/mcp';
 import { runOfflinePlanner, type PlannerResult } from '@/lib/agent/planner';
 import { buildSystemPrompt } from '@/lib/agent/prompt';
+import { listOrders } from '@/lib/commerce/orders';
+import { getDb } from '@/lib/db';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -148,9 +150,12 @@ export async function POST(req: NextRequest) {
       }
     };
 
+    const db = await getDb();
+    const recentOrders = await listOrders(db, user, 3).catch(() => []);
+
     const result = streamText({
       model: provider(modelName),
-      system: buildSystemPrompt(user),
+      system: buildSystemPrompt(user, new Date(), recentOrders),
       messages: convertToModelMessages(messages),
       tools,
       stopWhen: stepCountIs(12),

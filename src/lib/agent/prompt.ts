@@ -1,8 +1,20 @@
 import type { User } from '@/lib/db/schema';
+import type { OrderView } from '@/lib/commerce/orders';
 import { HIGH_VALUE_THRESHOLD } from '@/lib/commerce/geo';
 
+function formatRecentOrders(orders: OrderView[]): string {
+  if (orders.length === 0) return 'none yet';
+  return orders
+    .slice(0, 3)
+    .map((o) => {
+      const items = o.items.map((i) => `${i.qty}× ${i.name}`).join(', ');
+      return `- ${o.restaurant.name} (${o.status}, ₹${o.total}): ${items}`;
+    })
+    .join('\n');
+}
+
 /** System prompt for Genie. Profile facts come from the account, not from chat. */
-export function buildSystemPrompt(user: User, now: Date = new Date()): string {
+export function buildSystemPrompt(user: User, now: Date = new Date(), recentOrders: OrderView[] = []): string {
   const india = new Intl.DateTimeFormat('en-IN', {
     timeZone: 'Asia/Kolkata',
     weekday: 'long',
@@ -23,6 +35,9 @@ export function buildSystemPrompt(user: User, now: Date = new Date()): string {
 - Allergens: ${allergens}
 - Default budget: ₹${user.defaultBudget}
 - Now: ${india} (IST)
+
+## Recent order history (for "the usual" suggestions; always re-check safety & availability)
+${formatRecentOrders(recentOrders)}
 
 ## The tools you can use
 search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order, cancel_order.
