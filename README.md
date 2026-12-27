@@ -70,6 +70,19 @@ How the server calls `/mcp` for Genie turns: if `APP_BASE_URL` is set, it uses t
 
 ## Try it
 
+### Deploy on Render
+
+The repo ships a [`render.yaml`](render.yaml) blueprint. In Render choose
+**New → Blueprint**, point it at this repo, and it creates both the web service
+(`npm ci && npm run build`, `npm run start`, health check `/api/health`) and a
+free Postgres whose `DATABASE_URL` is wired in automatically. First boot seeds
+the 120 restaurants / 3000 dishes itself; the health check gates traffic until
+seeding is done. Notes: Render free web services sleep after ~15 idle minutes
+(first request then takes ~30–60s), and the free Postgres expires after 30
+days — the app re-seeds itself on any new database. `GEMINI_API_KEY` /
+`OPENROUTER_API_KEY` are optional; leave them empty to run the offline planner.
+For `npm run eval` against the deployed URL, set `EVAL_BASE_URL` to it.
+
 1. Open `http://localhost:3000/signup`. Create an account: pick a city, diet, allergens, and a default budget.
 2. You land on `/app`. Send something like "order something spicy under ₹300 that arrives in 30 minutes, no peanuts". Try the suggested chips too.
 3. Genie shows its tool calls, then a preview: the restaurant, items, subtotal, ₹25 delivery, total, ETA, and address. The order panel on the right shows the same cart. Nothing is ordered yet.
